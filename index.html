@@ -761,6 +761,7 @@ const SND = {
   map:    { src: 'turning_pages-trainers-anthem-pokemon-lofi-462741.mp3', vol: .4 },
   battle: { src: 'nickpanek-combat-fast-paced-8-bit-chiptune-for-action-games-374457.mp3', vol: .35 },
   click:  { src: 'aceeldon-click-button-578399.mp3', vol: .5 },
+  win:    { src: 'freesound_gamestudio-purchase-success-384963.mp3', vol: .7 },
 };
 const Music = {
   tracks: {}, unlocked: false, lastClick: 0,
@@ -772,9 +773,11 @@ const Music = {
       a.addEventListener('error', () => { a.failed = true; console.warn('Musikdatei nicht gefunden:', SND[k].src); });
       this.tracks[k] = a;
     }
+    this.winEl = new Audio(SND.win.src); this.winEl.preload = 'auto'; this.winEl.volume = SND.win.vol;
     this.clickEl = new Audio(SND.click.src); this.clickEl.preload = 'auto'; this.clickEl.volume = SND.click.vol;
     const unlock = () => { this.unlocked = true; this.update(); };   // Browser erlauben Ton erst nach einer Eingabe
     addEventListener('pointerdown', unlock, { once: true }); addEventListener('keydown', unlock, { once: true });
+    document.addEventListener('visibilitychange', () => { if (document.hidden) for (const a of Object.values(this.tracks)) { a.pause(); a.volume = 0; } });   // Tab im Hintergrund: Ruhe
   },
   current() {   // welcher Titel gerade laufen soll
     if (!this.on || !this.unlocked || document.hidden || G.phase === 'ended') return null;
@@ -788,8 +791,17 @@ const Music = {
       if (target > 0 && a.paused) { if (k === 'battle') a.currentTime = 0; a.play().catch(() => {}); }   // Kampfmusik startet immer von vorn
       a.volume = clamp(a.volume + Math.sign(target - a.volume) * .025, 0, 1);   // sanft überblenden
       if (Math.abs(a.volume - target) < .025) a.volume = target;
-      if (target === 0 && a.volume === 0 && !a.paused) a.pause();
+      // iOS/Safari ignoriert a.volume (bleibt 1) → nicht auf die Lautstärke warten, sondern nach kurzer Blende hart stoppen
+      if (target === 0 && !a.paused) {
+        a.offSince ??= performance.now();
+        if (a.volume === 0 || performance.now() - a.offSince > 400) { a.pause(); a.volume = 0; a.offSince = null; }
+      } else a.offSince = null;
     }
+  },
+  win() {   // Erfolgs-Jingle zum Spielende
+    if (!this.on) return;
+    for (const a of Object.values(this.tracks)) { a.pause(); a.volume = 0; }   // Musik sofort aus, damit der Jingle allein spielt
+    try { this.winEl.currentTime = 0; this.winEl.play().catch(() => {}); } catch (e) {}
   },
   click() {   // Tastenklick (auch wenn Musik aus ist? nein — folgt dem Musik-Schalter)
     if (!this.on) return;
@@ -1508,6 +1520,7 @@ async function throwBall(name) {
 async function moneroEnding(ball) {
   $('battle').classList.remove('show');
   G.phase = 'ended'; B = null;
+  Music.win();
   const bonus = 150;   // echte Euro-Gutschrift in der Endsequenz (nicht die Spielwährung ₽)
   localStorage.removeItem(SAVE_KEY);           // the journey is complete — next visit starts fresh
   const mins = Math.round((G.playMs + Date.now() - G.started) / 60000);
